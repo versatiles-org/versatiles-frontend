@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.20.3] - 2026-12-02
+
+### Bug Fixes
+
+- adapt tar extraction to the tar 8 API ([3ee71b5](https://github.com/versatiles-org/versatiles-frontend/commit/3ee71b55ea5301562b222a72f61d861a62fbd0a9))
+
+### Chores
+
+- update dependencies for @playwright/test, @versatiles/maplibre-svg-export, @versatiles/release-tool, eslint, maplibre-versatiles-styler, and tar ([0d056be](https://github.com/versatiles-org/versatiles-frontend/commit/0d056be80ae6d2be6cff5231a165ba00d7dfec46))
+
 ## [3.20.2] - 2026-11-27
 
 ### Chores
