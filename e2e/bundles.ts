@@ -31,19 +31,12 @@ export async function listTarFiles(filename: string): Promise<FileEntry[]> {
 
 	const files: FileEntry[] = [];
 	const sizes = new Map<string, number>();
-	await pipeline(
-		createReadStream(filePath),
-		filename.endsWith('.zst') ? createZstdDecompress() : createGunzip(),
-		tar.t({
-			onReadEntry: (entry) => {
-				// A hardlink entry has no data of its own; count the size of the file it links to.
-				const size = entry.type === 'Link' ? (sizes.get(entry.linkpath ?? '') ?? 0) : entry.size;
-				sizes.set(entry.path, size);
-				files.push({ name: entry.path, size, ...(entry.type === 'Link' && { linkTo: entry.linkpath }) });
-				entry.resume();
-			},
-		})
-	);
+	await listTar(filePath, (entry) => {
+		// A hardlink entry has no data of its own; count the size of the file it links to.
+		const size = entry.type === 'Link' ? (sizes.get(entry.linkpath ?? '') ?? 0) : entry.size;
+		sizes.set(entry.path, size);
+		files.push({ name: entry.path, size, ...(entry.type === 'Link' && { linkTo: entry.linkpath }) });
+	});
 	return files.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -53,22 +46,30 @@ export async function listTarFiles(filename: string): Promise<FileEntry[]> {
  */
 export async function readTarFile(filename: string, name: string): Promise<Buffer | null> {
 	let content: Buffer | null = null;
-	await pipeline(
-		createReadStream(resolve(releaseDir, filename)),
-		filename.endsWith('.zst') ? createZstdDecompress() : createGunzip(),
-		tar.t({
-			onReadEntry: (entry) => {
-				if (entry.path !== name) {
-					entry.resume();
-					return;
-				}
-				const chunks: Buffer[] = [];
-				entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-				entry.on('end', () => (content = Buffer.concat(chunks)));
-			},
-		})
-	);
+	await listTar(resolve(releaseDir, filename), async (entry) => {
+		if (entry.path === name) content = Buffer.from(await entry.bytes());
+	});
 	return content;
+}
+
+/**
+ * Calls onEntry with each entry of a .tar.gz or .tar.zst file. Decompresses by the file
+ * extension rather than letting tar detect the format, so a bundle compressed with the wrong
+ * format fails.
+ */
+async function listTar(filePath: string, onEntry: (entry: tar.ReadEntry) => void | Promise<void>): Promise<void> {
+	await pipeline(
+		createReadStream(filePath),
+		filePath.endsWith('.zst') ? createZstdDecompress() : createGunzip(),
+		async (source: AsyncIterable<Buffer>) => {
+			// tar stops at the end-of-archive marker and closes its input. Closing the stream while
+			// the padding behind the marker is unread fails the pipeline with an AbortError, so tar
+			// gets an iterator it cannot close, and the rest is drained here.
+			const iterator = source[Symbol.asyncIterator]();
+			await tar.list({ input: { [Symbol.asyncIterator]: () => ({ next: () => iterator.next() }) }, onEntry });
+			while (!(await iterator.next()).done);
+		}
+	);
 }
 
 interface Bundle {

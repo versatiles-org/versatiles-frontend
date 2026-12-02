@@ -1,6 +1,5 @@
-import { createGunzip, createZstdDecompress } from 'zlib';
+import { gunzipSync, zstdDecompressSync } from 'zlib';
 import { posix } from 'path';
-import type { Transform } from 'stream';
 import { finished } from 'stream/promises';
 import * as tar from 'tar';
 import unzipper from 'unzipper';
@@ -79,7 +78,7 @@ export class Archive {
 	 * @param onFile - Receives every extracted file.
 	 */
 	public async ungzipUntar(mapName: MapName, onFile: OnFile): Promise<void> {
-		await this.untar(createGunzip(), mapName, onFile);
+		await this.untar(gunzipSync, mapName, onFile);
 	}
 
 	/**
@@ -90,65 +89,46 @@ export class Archive {
 	 * @param onFile - Receives every extracted file.
 	 */
 	public async unzstdUntar(mapName: MapName, onFile: OnFile): Promise<void> {
-		await this.untar(createZstdDecompress(), mapName, onFile);
+		await this.untar(zstdDecompressSync, mapName, onFile);
 	}
 
 	/**
-	 * Decompresses the fetched tarball with the given stream, untars it, and saves the contents.
+	 * Decompresses the fetched tarball with the given function, untars it, and saves the contents.
 	 * Directories are skipped.
 	 *
 	 * Hardlinks and symlinks are saved as files with the content of their target, sharing the
 	 * target's buffer. Dangling links and links pointing outside the archive are skipped.
 	 *
-	 * @param streamIn - A fresh decompression stream, e.g. from `createGunzip()`.
+	 * @param decompress - Decompresses the whole tarball, e.g. `gunzipSync`.
 	 * @param mapName - Determines the file name of each entry, or skips it.
 	 * @param onFile - Receives every extracted file.
 	 */
-	private async untar(streamIn: Transform, mapName: MapName, onFile: OnFile): Promise<void> {
-		const buffer = await this.getBuffer();
-		// Track each entry's read so we can await them all; the stream's 'end'
-		// event only signals the end of parsing, not that every file was read.
-		const pending: Promise<void>[] = [];
+	private async untar(decompress: (buffer: Buffer) => Buffer, mapName: MapName, onFile: OnFile): Promise<void> {
+		// Decompressed in memory, as the files are kept in memory anyway. Not streamed: tar stops
+		// reading at the end-of-archive marker, and closing a stream that still has data then
+		// fails it with an AbortError.
+		const buffer = decompress(await this.getBuffer());
 		// Every regular file by normalized archive path. Links are resolved against this map, so
 		// it also keeps files that mapName skips: they can still be the target of a link.
 		const files = new Map<string, { path: string; content: Buffer }>();
 		const links = new Map<string, TarLink>();
-		await new Promise<void>((resolve, reject) => {
-			const extract = tar.t({
-				onReadEntry: (entry) => {
-					const name = posix.normalize(entry.path);
-					if (entry.type === 'Link' || entry.type === 'SymbolicLink') {
-						const linkpath = entry.linkpath ?? '';
-						links.set(name, { path: entry.path, linkpath, target: resolveLinkTarget(entry.type, name, linkpath) });
-						return entry.resume();
-					}
-					if (entry.type !== 'File') return entry.resume();
-					const work = (async (): Promise<void> => {
-						const buffers: Buffer[] = [];
-						for await (const buf of entry) buffers.push(buf);
-						files.set(name, { path: entry.path, content: Buffer.concat(buffers) });
-					})();
-					// Propagate read failures instead of leaving them as unhandled rejections.
-					work.catch(reject);
-					pending.push(work);
-				},
-			});
-			streamIn.on('error', reject);
-			extract.on('error', reject);
-			extract.on('end', resolve);
-			streamIn.pipe(extract);
-			streamIn.end(buffer);
-		});
-		// Wait for all in-flight entry reads to complete before saving.
-		await Promise.all(pending);
+		for await (const entry of tar.entries(buffer)) {
+			const name = posix.normalize(entry.path);
+			if (entry.type === 'Link' || entry.type === 'SymbolicLink') {
+				const linkpath = entry.linkpath ?? '';
+				links.set(name, { path: entry.path, linkpath, target: resolveLinkTarget(entry.type, name, linkpath) });
+			} else if (entry.type === 'File') {
+				const bytes = await entry.bytes();
+				files.set(name, { path: entry.path, content: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) });
+			}
+		}
 
 		for (const { path, content } of files.values()) {
 			const dest = mapName(path);
 			if (dest !== false) onFile(dest, content);
 		}
 
-		// Links are resolved only now: file reads finish asynchronously, and a symlink's
-		// target may even appear later in the archive.
+		// Links are resolved only now: a symlink's target may appear later in the archive.
 		for (const link of links.values()) {
 			const dest = mapName(link.path);
 			if (dest === false) continue;

@@ -1,10 +1,9 @@
 import { test as base } from '@playwright/test';
-import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http';
 import { extname, resolve } from 'path';
-import { createGunzip } from 'zlib';
-import { pipeline } from 'stream/promises';
-import { Parser } from 'tar';
+import { gunzipSync } from 'zlib';
+import { list } from 'tar';
 import { lookup } from 'mrmime';
 import { createHash } from 'crypto';
 
@@ -26,25 +25,21 @@ export const test = base.extend<object, WorkerFixtures>({
 
 	serverUrl: [
 		async ({ bundleName, tileIndex, tilesMeta }, use) => {
-			// Stream tar.gz entries directly into memory (no temp directory needed)
+			// Read the tar.gz entries into memory (no temp directory needed). Decompressed in memory
+			// rather than streamed: tar stops reading at the end-of-archive marker, and closing a
+			// stream that still has data then fails it with an AbortError.
 			const files = new Map<string, Buffer>();
 			const hardlinks = new Map<string, string>();
-			await pipeline(
-				createReadStream(resolve(releaseDir, `${bundleName}.tar.gz`)),
-				createGunzip(),
-				new Parser({
-					onReadEntry: (entry) => {
-						if (entry.type === 'File') {
-							const chunks: Buffer[] = [];
-							entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-							entry.on('end', () => files.set(entry.path, Buffer.concat(chunks)));
-						} else {
-							if (entry.type === 'Link' && entry.linkpath) hardlinks.set(entry.path, entry.linkpath);
-							entry.resume();
-						}
-					},
-				})
-			);
+			await list({
+				input: gunzipSync(readFileSync(resolve(releaseDir, `${bundleName}.tar.gz`))),
+				onEntry: async (entry) => {
+					if (entry.type === 'File') {
+						files.set(entry.path, Buffer.from(await entry.bytes()));
+					} else if (entry.type === 'Link' && entry.linkpath) {
+						hardlinks.set(entry.path, entry.linkpath);
+					}
+				},
+			});
 			// Bundles store repeated content as hardlinks to an earlier file.
 			for (const [path, linkpath] of hardlinks) {
 				const content = files.get(linkpath);
