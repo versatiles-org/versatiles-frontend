@@ -1,5 +1,6 @@
 import type { FileDBs } from '../sources';
 import { Frontend, type FrontendConfig } from '../frontend/frontend';
+import { versionFile, type BuildInfo } from '../frontend/version-file';
 import { LandingPage, type LandingEntry } from './landing-page';
 import { FrontendServer, type ProxyRule } from './frontend-server';
 
@@ -12,8 +13,11 @@ export interface ServeOptions {
 	proxy?: ProxyRule[];
 	/** Called for every port of the landing page that turned out to be taken. */
 	onBusy?: (port: number) => void;
-	/** The frontend's version (package.json), for the versioned library folders, as in the bundles. */
-	version?: string;
+	/**
+	 * What the server runs from. With it, each frontend serves a `version.json` and uses the
+	 * versioned library folders, as in the bundles.
+	 */
+	build?: BuildInfo;
 }
 
 export interface Serving {
@@ -39,7 +43,10 @@ export async function serveFrontends(
 	const servers: FrontendServer[] = [];
 	const entries: LandingEntry[] = [];
 	for (const config of configs) {
-		const server = new FrontendServer(new Frontend(fileDBs, config, [], options.version), { proxy: options.proxy });
+		const { build } = options;
+		const extraFiles = build ? [versionFile(config, fileDBs, build)] : [];
+		const frontend = new Frontend(fileDBs, config, extraFiles, build?.version);
+		const server = new FrontendServer(frontend, { proxy: options.proxy });
 		servers.push(server);
 		entries.push({ name: config.name, description: config.description, port: await server.start(0, options.host) });
 	}

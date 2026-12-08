@@ -6,6 +6,7 @@ import { resolve } from 'path';
 import { readFileSync } from 'fs';
 import { FileDBs } from './sources';
 import { loadSources } from './pipeline';
+import { getCommit, type BuildInfo } from './frontend/version-file';
 
 // Disables ANSI color codes in progress output for simplicity in development environments.
 //progress.disableAnsi();
@@ -56,6 +57,14 @@ fileDBs.enterWatchMode();
 // The frontends to serve, in the order they were named.
 const configs = names.flatMap((name) => frontendConfigs.filter((config) => config.name === name));
 
+// What the server runs from, for the version.json of each frontend. `built` is the start of the
+// server, since nothing is built in development.
+const build: BuildInfo = {
+	version: (JSON.parse(readFileSync(resolve(projectFolder, 'package.json'), 'utf8')) as { version: string }).version,
+	commit: getCommit(projectFolder),
+	built: new Date().toISOString(),
+};
+
 // Loopback by default, so a development server is not published to the network.
 const { landingPort, entries } = await serveFrontends(fileDBs, configs, {
 	host: args['--host'] ?? '127.0.0.1',
@@ -69,7 +78,7 @@ const { landingPort, entries } = await serveFrontends(fileDBs, configs, {
 		},
 	],
 	onBusy: (busy) => console.log(`Port ${busy} is already in use, trying the next one.`),
-	version: (JSON.parse(readFileSync(resolve(projectFolder, 'package.json'), 'utf8')) as { version: string }).version,
+	build,
 });
 
 const width = Math.max(...entries.map((entry) => entry.name.length));

@@ -50,6 +50,24 @@ describe('serveFrontends', () => {
 		}
 	});
 
+	it('serves a version.json for each frontend when given the build', async () => {
+		const build = { version: '1.2.3', commit: 'abc', built: '2026-01-01T00:00:00.000Z' };
+		serving = await serveFrontends(createFileDBs(), configs, { host: '127.0.0.1', port: 0, build });
+
+		const [b, a] = serving.entries;
+		const infoA = (await (await fetch(`http://localhost:${a.port}/version.json`)).json()) as Record<string, unknown>;
+		const infoB = (await (await fetch(`http://localhost:${b.port}/version.json`)).json()) as Record<string, unknown>;
+		expect(infoA).toMatchObject({ frontend: 'frontend-a', ...build });
+		expect(infoB).toMatchObject({ frontend: 'frontend-b', ...build });
+	});
+
+	it('serves no version.json without the build', async () => {
+		serving = await serveFrontends(createFileDBs(), configs, { host: '127.0.0.1', port: 0 });
+
+		const response = await fetch(`http://localhost:${serving.entries[0].port}/version.json`);
+		expect(response.status).toBe(404);
+	});
+
 	it('stops every server', async () => {
 		serving = await serveFrontends(createFileDBs(), configs, { host: '127.0.0.1', port: 0 });
 		const ports = [serving.landingPort, ...serving.entries.map((entry) => entry.port)];
