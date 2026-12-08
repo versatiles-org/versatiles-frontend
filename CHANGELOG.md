@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.20.4] - 2026-12-08
+
+### Bug Fixes
+
+- serve version.json from the dev server (closes #95) ([87a3ed9](https://github.com/versatiles-org/versatiles-frontend/commit/87a3ed96001a28c02aea7b4e718af980540045ab))
+
+### Tests
+
+- expect the glyph ranges above U+FFFF of versatiles-fonts v3.2 ([8bc8ac3](https://github.com/versatiles-org/versatiles-frontend/commit/8bc8ac3c7a1f4abb9d7bc25732a3c7a7141dd2a3))
+
+### Chores
+
+- update dependencies to latest versions ([0cafa03](https://github.com/versatiles-org/versatiles-frontend/commit/0cafa038f1533266b15d811526abe5742f0b2315))
+
 ## [3.20.3] - 2026-12-02
 
 ### Bug Fixes
